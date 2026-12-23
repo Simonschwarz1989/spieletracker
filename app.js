@@ -29,9 +29,9 @@ function seedGames() {
   list.forEach(g => { g.parent = (g._p && byName[g._p]) || null; delete g._p; });
   return list;
 }
-const INFO_V = 7; // erhöhen, wenn die Sammlung neue Felder bekommt
+const INFO_V = 8; // erhöhen, wenn die Sammlung neue Felder bekommt
 function infoFrom(s) {
-  return { desc: s.d || '', minP: s.min ?? null, maxP: s.max ?? null, time: s.dur || null, weight: s.w ?? null, tags: s.tags || [], year: s.y ?? null, bgg: s.bgg ?? null, img: s.img || null, thumb: s.th || null, infoV: INFO_V };
+  return { desc: s.d || '', minP: s.min ?? null, maxP: s.max ?? null, time: s.dur || null, weight: s.w ?? null, tags: s.tags || [], res: s.r || null, year: s.y ?? null, bgg: s.bgg ?? null, img: s.img || null, thumb: s.th || null, infoV: INFO_V };
 }
 // Spiel-Infos aus der Sammlung nachtragen (nur leere Felder, nur einmal pro Spiel)
 function fillInfo() {
@@ -245,8 +245,14 @@ const sortPlays = arr => arr.slice().sort((a, b) => (b.date + (b.created || ''))
 const playsOf = gid => plays().filter(p => p.gameId === gid);
 const parts = play => Object.entries(play.p || {}).map(([pid, x]) => ({ pid, ...x })).sort((a, b) => (a.o ?? 0) - (b.o ?? 0));
 const nOf = play => Object.keys(play.p || {}).length;
+// Ergebnis-Art: Punkte, nur Sieger oder gemeinsam gewonnen/verloren (Koop)
+const RES = [['points', '🔢 Punkte'], ['win', '👑 Nur Sieger'], ['coop', '🤝 Gemeinsam gewonnen oder verloren']];
+const resOf = g => { if (!g) return 'points'; if (g.res) return g.res; const par = g.type !== 'base' && g.parent && G(g.parent); if (par) return resOf(par); return (g.tags || []).includes('Koop') ? 'coop' : 'points'; };
+// null = kein Koop-Ergebnis eingetragen, sonst true (geschafft) / false (verloren)
+const coopRes = p => resOf(G(p.gameId)) === 'coop' && p.winManual ? parts(p).some(x => x.win) : null;
 function winSet(play, rows = parts(play), manual = play.winManual) {
   if (manual) return new Set(rows.filter(x => x.win).map(x => x.pid));
+  if (resOf(G(play.gameId)) === 'coop') return new Set();
   const sc = rows.filter(x => num(x.score) != null);
   if (sc.length < 2) return new Set();
   const vals = sc.map(x => num(x.score));
@@ -347,7 +353,7 @@ function render() {
 /* ---------- Partien ---------- */
 function playCard(p, showGame = true) {
   const g = G(p.gameId) || { name: 'Gelöschtes Spiel' };
-  const rows = parts(p), wins = winSet(p);
+  const rows = parts(p), coop = coopRes(p), wins = coop == null ? winSet(p) : new Set();
   const hasScore = rows.some(x => x.score != null);
   const rs = rows.map(x => x.rating).filter(x => x != null);
   const avg = rs.length ? r1(mean(rs)) : null;
@@ -356,6 +362,7 @@ function playCard(p, showGame = true) {
     <div class="row">${showGame ? cover(g) : ''}<div class="grow"><div class="name ell">${showGame ? esc(g.name) : fmtDate(p.date)}</div>
       <div class="small muted">${showGame ? fmtDate(p.date) + ' · ' : ''}${rows.length} Spieler${p.duration ? ' · ' + p.duration + ' min' : ''}${rs.length ? ' · ' + rs.length + '× bewertet' : ''}</div></div>
       ${avg != null ? `<span class="rbadge" style="background:${rColor(avg)}">${fR(avg)}</span>` : ''}</div>
+    ${coop == null ? '' : `<div class="coopres ${coop ? 'ok' : ''}">${coop ? '🎉 Gemeinsam geschafft' : '💀 Verloren'}</div>`}
     <div class="pl">${rows.map(x => `<span class="${wins.has(x.pid) ? 'win' : ''}">${avMini(x.pid)}${wins.has(x.pid) ? '👑 ' : ''}${esc(pname(x.pid))}${hasScore && x.score != null ? ` <span class="score">${x.score}</span>` : ''}</span>`).join('')}</div>
   </div>`;
 }
@@ -501,6 +508,7 @@ function playForm(playId, presetGame, presetPids) {
         rows: parts(old).map(x => ({ pid: x.pid, score: x.score ?? '', win: !!x.win, rating: x.rating ?? null, rt: false, skip: !!x.skip, guest: !!x.guest || isGuest(x.pid), name: x.name || '' })) }
     : { gameId: presetGame || null, date: today(), exp: [], duration: null, note: '', winManual: false, rows: [] };
   if (!old) (presetPids && presetPids.length ? presetPids : me() ? [me()] : []).forEach(pid => P(pid) && f.rows.push({ pid, score: '', win: false, rating: null, rt: false }));
+  f.coop = old ? coopRes(old) : null; f.pts = false;
   let q = '', picking = !f.gameId;
   const freq = {}; plays().forEach(p => Object.keys(p.p || {}).forEach(pid => freq[pid] = (freq[pid] || 0) + 1));
   const shownRating = (row, g, n) => row.rt ? row.rating : (row.rating ?? myRating(g, row.pid, n));
@@ -515,6 +523,9 @@ function playForm(playId, presetGame, presetPids) {
     const exps = g ? games().filter(x => x.parent === g.id) : [];
     const pl = players().sort((a, b) => (b.id === me()) - (a.id === me()) || (freq[b.id] || 0) - (freq[a.id] || 0) || a.name.localeCompare(b.name));
     const wins = winSet({ gameId: f.gameId }, f.rows, f.winManual);
+    const res = resOf(g), showPts = res === 'points' || f.pts || f.rows.some(x => num(x.score) != null);
+    const resHead = res === 'coop' ? 'Ergebnis' : res === 'win' && !showPts ? 'Wer hat gewonnen? <span style="font-weight:500">(Krone antippen – bei Teams auch mehrere)</span>'
+      : 'Punkte & Sieger <span style="font-weight:500">(leer lassen geht auch – die anderen können ihre Punkte selbst eintragen)</span>';
 
     s.body.innerHTML = sheetHead(old ? 'Partie bearbeiten' : 'Neue Partie') + `
       <div class="field"><span>Spiel</span>
@@ -534,12 +545,14 @@ function playForm(playId, presetGame, presetPids) {
         <div class="row guestrow"><span class="grow small"><b>Gäste ohne Profil</b><br><span class="muted">tauchen nicht in der Spielerliste auf</span></span>
           <button class="iconbtn" id="gm" aria-label="Gast entfernen">–</button><b class="gcount">${f.rows.filter(x => x.guest).length}</b><button class="iconbtn" id="gp" aria-label="Gast hinzufügen">+</button></div>
       </div>
-      ${n ? `<div class="field"><span>Punkte & Sieger <span style="font-weight:500">(leer lassen geht auch – die anderen können ihre Punkte selbst eintragen)</span></span>
-        ${f.rows.map((x, i) => `<div class="prow">${x.guest ? '<span class="av guest">👤</span>' : avatar(P(x.pid))}${x.guest
+      ${n ? `<div class="field"><span>${resHead}</span>
+        ${res === 'coop' ? `<div class="coopbtns"><button class="${f.coop === true ? 'ok' : ''}" data-coop="1">🎉 Geschafft</button><button class="${f.coop === false ? 'lost' : ''}" data-coop="0">💀 Verloren</button></div>` : ''}
+        ${f.rows.map((x, i) => res === 'coop' && !showPts && !x.guest ? '' : `<div class="prow">${x.guest ? '<span class="av guest">👤</span>' : avatar(P(x.pid))}${x.guest
             ? `<input class="gname grow" data-gn="${i}" placeholder="Gast ${f.rows.slice(0, i + 1).filter(y => y.guest).length}" value="${esc(x.name || '')}">`
             : `<div class="grow name ell">${esc(pname(x.pid))}</div>`}
-          <input type="number" inputmode="decimal" placeholder="Punkte" id="sc-${x.pid}" data-sc="${i}" value="${x.score}">
-          <button class="cr ${wins.has(x.pid) ? 'on' : ''}" data-win="${i}" aria-label="Sieger">${ICON.crown}</button></div>`).join('')}
+          ${showPts ? `<input type="number" inputmode="decimal" placeholder="Punkte" id="sc-${x.pid}" data-sc="${i}" value="${x.score}">` : ''}
+          ${res === 'coop' ? '' : `<button class="cr ${wins.has(x.pid) ? 'on' : ''}" data-win="${i}" aria-label="Sieger">${ICON.crown}</button>`}</div>`).join('')}
+        ${showPts ? '' : '<button class="linkbtn" id="pts">＋ Trotzdem Punkte eintragen</button>'}
       </div>` : ''}
       ${g && n && (PRIV ? f.rows.some(x => x.pid === me()) : f.rows.some(x => !x.guest)) ? `<div class="field"><span>${PRIV ? `Wie gut findest <b>du</b> ${esc(g.name)} zu ${n}? <span style="font-weight:500">(die anderen bewerten auf ihrem Handy)</span>` : `Wie gut ist ${esc(g.name)} zu ${n}? – jeder bewertet selbst`}</span>
         ${f.rows.map((x, i) => (!x.guest && (!PRIV || x.pid === me())) ? rateRow(PRIV ? 'Du' : esc(pname(x.pid)), shownRating(x, g, n), i) : '').join('')}</div>` : ''}
@@ -569,13 +582,15 @@ function playForm(playId, presetGame, presetPids) {
     b.onclick = e => {
       const t = e.target.closest('button'); if (!t) return;
       if (t.id === 'chg') { picking = true; q = ''; s.refresh(); setTimeout(() => $('#q', s.body)?.focus(), 50); }
-      else if (t.dataset.g) { f.gameId = t.dataset.g; f.exp = []; picking = false; q = ''; s.refresh(); }
+      else if (t.dataset.g) { if (f.gameId !== t.dataset.g) { f.coop = null; f.pts = false; f.winManual = false; f.rows.forEach(x => x.win = false); } f.gameId = t.dataset.g; f.exp = []; picking = false; q = ''; s.refresh(); }
       else if ('newg' in t.dataset) { const id = uid(); store.set('games', id, { name: q.trim(), type: 'base', parent: null, loc: '', note: '', ratings: {}, overall: {}, lowWins: false }); f.gameId = id; picking = false; q = ''; s.refresh(); }
       else if (t.dataset.exp) { const i = f.exp.indexOf(t.dataset.exp); i < 0 ? f.exp.push(t.dataset.exp) : f.exp.splice(i, 1); s.refresh(); }
       else if (t.dataset.p) { togglePlayer(t.dataset.p); s.refresh(); }
       else if (t.id === 'gp') { f.rows.push({ pid: 'g_' + uid(), guest: true, name: '', score: '', win: false, rating: null, rt: false }); s.refresh(); }
       else if (t.id === 'gm') { for (let i = f.rows.length - 1; i >= 0; i--) if (f.rows[i].guest) { f.rows.splice(i, 1); break; } s.refresh(); }
       else if (t.id === 'np') { const id = addPlayer(prompt('Name des Spielers')); if (id && !f.rows.some(x => x.pid === id)) { f.rows.push({ pid: id, score: '', win: false, rating: null, rt: false }); } setTimeout(s.refresh, 50); }
+      else if (t.id === 'pts') { f.pts = true; s.refresh(); }
+      else if (t.dataset.coop != null) { const v = t.dataset.coop === '1'; f.coop = f.coop === v ? null : v; s.refresh(); }
       else if (t.dataset.win != null) {
         if (!f.winManual) { const w = winSet({ gameId: f.gameId }, f.rows, false); f.rows.forEach(x => x.win = w.has(x.pid)); f.winManual = true; }
         const x = f.rows[+t.dataset.win]; x.win = !x.win; s.refresh();
@@ -592,6 +607,7 @@ function playForm(playId, presetGame, presetPids) {
     if (!f.gameId) return toast('Bitte ein Spiel wählen');
     if (!f.rows.length) return toast('Wer hat mitgespielt?');
     const g = G(f.gameId), n = f.rows.length;
+    if (resOf(g) === 'coop') { f.winManual = f.coop != null; f.rows.forEach(x => x.win = f.coop === true); }
     const entry = (x, i) => {
       const e = { o: i, score: num(x.score), win: !!x.win, rating: (PRIV && x.pid !== me()) ? (old?.p?.[x.pid]?.rating ?? null) : shownRating(x, g, n) };
       if (x.skip && e.rating == null) e.skip = true;
@@ -628,11 +644,11 @@ function myEntry(playId) {
     s.body.innerHTML = sheetHead(esc(g?.name || '?')) + `
       <p class="muted" style="margin:0 4px 12px">${fmtDate(p.date)} · ${n} Spieler · mit ${others.map(x => esc(pname(x.pid))).join(', ') || 'niemandem'}</p>
       ${others.some(x => x.score != null) ? `<div class="card small">${others.map(x => `<div class="row" style="padding:3px 0"><span class="grow">${esc(pname(x.pid))}</span><span class="score">${x.score ?? '–'}</span></div>`).join('')}</div>` : ''}
-      <label class="field"><span>Deine Punkte</span><input type="number" inputmode="decimal" id="ms" placeholder="z. B. 87" value="${score ?? ''}"></label>
+      ${resOf(g) === 'points' || parts(p).some(x => x.score != null) ? `<label class="field"><span>Deine Punkte</span><input type="number" inputmode="decimal" id="ms" placeholder="z. B. 87" value="${score ?? ''}"></label>` : ''}
       <div class="field"><span>Wie gut ist ${esc(g?.name || 'das Spiel')} zu ${n}?</span>${rateRow('Du', rating, 'me', { big: true })}</div>
       <button class="btn pri" id="sv">Speichern</button>
       <button class="btn" id="skip">Nicht bewerten</button>`;
-    $('#ms', s.body).oninput = e => score = e.target.value;
+    const ms = $('#ms', s.body); if (ms) ms.oninput = e => score = e.target.value;
     bindRates(s.body, (k, v) => { rating = rating === v ? null : v; s.refresh(); });
     $('#sv', s.body).onclick = () => {
       store.update('plays', playId, { [`p.${m}.score`]: num(score), [`p.${m}.rating`]: rating, [`p.${m}.skip`]: DEL });
@@ -659,7 +675,8 @@ function gameSheet(gid, { pids = null } = {}) {
     const avg = scores.length ? Math.round(mean(scores.map(x => x.score))) : null;
     const durs = ps.map(p => p.duration).filter(Boolean);
     const winC = {}; ps.forEach(p => winSet(p).forEach(pid => winC[pid] = (winC[pid] || 0) + 1));
-    const winList = Object.entries(winC).sort((a, b) => b[1] - a[1]);
+    const cr = ps.map(coopRes).filter(x => x != null);
+    const winList = cr.length ? [] : Object.entries(winC).sort((a, b) => b[1] - a[1]);
     const countN = {}; ps.forEach(p => countN[nOf(p)] = (countN[nOf(p)] || 0) + 1);
     // Wer kann hier bewerten: du zuerst, dann wer das Spiel gespielt/bewertet hat, dann der Rest
     const involved = new Set([...ps.flatMap(p => Object.keys(p.p || {})), ...Object.keys(g.ratings || {}), ...Object.keys(g.overall || {})]);
@@ -708,6 +725,7 @@ function gameSheet(gid, { pids = null } = {}) {
         <div class="stat"><b>${durs.length ? Math.round(mean(durs)) + '′' : '–'}</b><span>Ø Dauer</span></div>
         ${top ? `<div class="stat" style="grid-column:span 2"><b>${top.score} <span class="small muted">${esc(pname(top.pid))}</span></b><span>Rekord · ${fmtShort(top.date)}</span></div>
         <div class="stat"><b>${avg}</b><span>Ø Punkte</span></div>` : ''}
+        ${cr.length ? `<div class="stat" style="grid-column:1/-1"><b>${cr.filter(Boolean).length} von ${cr.length}</b><span>gemeinsam geschafft</span></div>` : ''}
       </div>
       ${winList.length ? `<div class="card list">${winList.map(([pid, c]) => `<div class="li">${avatar(P(pid))}<div class="grow name">${esc(pname(pid))}</div><span class="score">${c} ${c === 1 ? 'Sieg' : 'Siege'}</span></div>`).join('')}</div>` : ''}` : ''}
       ${exps.length ? `<div class="sec">Erweiterungen & Zubehör</div><div class="card list">${exps.map(x => `<div class="li tap" data-gg="${x.id}"><div class="grow"><div class="name ell">${esc(x.name)}</div>${isLent(x) ? '<div class="small muted">📤 verliehen</div>' : ''}</div>${gameScore(x) != null ? `<span class="rbadge" style="background:${rColor(gameScore(x))}">${fR(gameScore(x))}</span>` : ''}</div>`).join('')}</div>` : ''}
@@ -753,6 +771,7 @@ function gameEdit(gid) {
       <label class="field"><span>Kategorien (mit Komma getrennt)</span><input id="tg" value="${esc((g?.tags || []).join(', '))}" placeholder="z. B. Strategie, Koop"></label>
       <label class="field"><span>Cover-Bild als Link (optional)</span><input id="im" type="url" value="${esc(g?.img || '')}" placeholder="https://…"></label>
       <label class="field row" style="cursor:pointer"><input type="checkbox" id="lent" style="width:22px;height:22px" ${isLent(g) ? 'checked' : ''}><b class="grow">📤 Gerade verliehen</b></label>
+      <label class="field"><span>Was wird nach der Partie eingetragen?</span><select id="res">${RES.map(([k, l]) => `<option value="${k}" ${resOf(g) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field row" style="cursor:pointer"><input type="checkbox" id="lw" style="width:22px;height:22px" ${g?.lowWins ? 'checked' : ''}><b class="grow">Wenig Punkte gewinnt</b></label>
       <label class="field"><span>Anmerkung</span><textarea id="a" rows="2">${esc(g?.note || '')}</textarea></label>
       <button class="btn pri" id="sv">Speichern</button>
@@ -764,7 +783,7 @@ function gameEdit(gid) {
       const type = $('#t', s.body).value;
       const v = id => $('#' + id, s.body).value.trim(), n = id => num(v(id));
       const t0 = n('t0'), t1 = n('t1');
-      const rec = { name, type, parent: type === 'base' ? null : ($('#p', s.body).value || null), lent: $('#lent', s.body).checked, note: v('a'), lowWins: $('#lw', s.body).checked,
+      const rec = { name, type, parent: type === 'base' ? null : ($('#p', s.body).value || null), lent: $('#lent', s.body).checked, note: v('a'), lowWins: $('#lw', s.body).checked, res: $('#res', s.body).value,
         desc: v('d'), minP: n('mi'), maxP: n('ma') ?? n('mi'), time: t0 == null && t1 == null ? null : [t0 ?? t1, t1 ?? t0], weight: n('w'), year: n('y'),
         tags: v('tg').split(',').map(x => x.trim()).filter(Boolean), img: v('im') || null, thumb: v('im') === (g?.img || '') ? (g?.thumb ?? null) : null, infoV: INFO_V };
       if (g) store.update('games', g.id, rec); else store.set('games', uid(), { ...rec, ratings: {}, overall: {} });

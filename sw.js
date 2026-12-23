@@ -1,4 +1,4 @@
-const CACHE = 'spieletracker-v18';
+const CACHE = 'spieletracker-v19';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'seed.js', 'firebase-config.js', 'manifest.webmanifest',
   'powered-by-bgg.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
