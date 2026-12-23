@@ -29,7 +29,7 @@ function seedGames() {
   list.forEach(g => { g.parent = (g._p && byName[g._p]) || null; delete g._p; });
   return list;
 }
-const INFO_V = 6; // erhöhen, wenn die Sammlung neue Felder bekommt
+const INFO_V = 7; // erhöhen, wenn die Sammlung neue Felder bekommt
 function infoFrom(s) {
   return { desc: s.d || '', minP: s.min ?? null, maxP: s.max ?? null, time: s.dur || null, weight: s.w ?? null, tags: s.tags || [], year: s.y ?? null, bgg: s.bgg ?? null, img: s.img || null, thumb: s.th || null, infoV: INFO_V };
 }
@@ -48,6 +48,9 @@ function fillInfo() {
     const src = byName[g.name], info = src ? infoFrom(src) : { infoV: INFO_V };
     const patch = {};
     for (const [k, v] of Object.entries(info)) if (k === 'infoV' || g[k] == null || g[k] === '' || (Array.isArray(g[k]) && !g[k].length)) patch[k] = v;
+    // korrigierte Werte (seed: o = alter Wert) übernehmen, aber nur wenn niemand sie von Hand geändert hat
+    if (src && src.o) for (const [k, f] of [['w', 'weight'], ['y', 'year'], ['min', 'minP'], ['max', 'maxP'], ['dur', 'time'], ['tags', 'tags']])
+      if (src.o[k] !== undefined && JSON.stringify(g[f]) === JSON.stringify(src.o[k])) patch[f] = info[f];
     if (store === Local) applyPatch(g, patch); else store.update('games', g.id, patch);
   }
   // neue Spiele aus der Sammlung ergänzen und Erweiterungen ihrem Grundspiel zuordnen
@@ -687,7 +690,7 @@ function gameSheet(gid, { pids = null } = {}) {
         ${(g.tags || []).length ? `<div class="chips wrap" style="padding:0;margin-top:8px">${g.tags.map(t => `<span class="tag acc">${esc(t)}</span>`).join('')}</div>` : ''}
       </div>` : `<button class="btn" id="edit2" style="margin-bottom:12px">✏️ Beschreibung & Infos ergänzen</button>`}
       ${g.note ? `<p class="small muted" style="margin:0 4px 10px">📝 ${esc(g.note)}</p>` : ''}
-      <a class="bgg-link" href="${esc(bggURL(g))}" target="_blank" rel="noopener"><span class="bgg-logo">BGG</span><span class="grow">${g.bgg ? 'Auf BoardGameGeek ansehen' : 'Auf BoardGameGeek suchen'}</span><span aria-hidden="true">↗</span></a>
+      <a class="bgg-link" href="${esc(bggURL(g))}" target="_blank" rel="noopener"><img class="bgg-logo" src="powered-by-bgg.png" alt="Powered by BGG"><span class="grow">${g.bgg ? 'Spiel ansehen' : 'Spiel suchen'}</span><span aria-hidden="true">↗</span></a>
       <button class="btn pri" id="play">${ICON.plus} ${pids ? 'Los geht’s – Partie starten' : 'Partie eintragen'}</button>
       <div class="sec">Bewertung</div>
       <div class="card">
