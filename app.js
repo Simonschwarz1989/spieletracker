@@ -661,7 +661,7 @@ function myEntry(playId) {
 
 /* ================= Spielregeln & KI ================= */
 // BGG-Nummer → Datei in regeln/ (eigene Zusammenfassungen, für Menschen und KIs lesbar)
-const RULES = { 342942: 'arche-nova', 428280: 'final-titan', 162886: 'spirit-island', 337627: 'voidfall', 417197: 'rebirth' };
+const RULES = { 342942: 'arche-nova', 428280: 'final-titan', 162886: 'spirit-island', 337627: 'voidfall', 417197: 'rebirth', 237182: 'root', 418059: 'seti', 445048: 'seti', 397598: 'dune-uprising', 224517: 'brass-birmingham', 169786: 'scythe' };
 const RULES_BASE = 'https://simonschwarz1989.github.io/spieletracker/regeln/';
 const rulesOf = g => { if (!g) return null; if (RULES[g.bgg]) return RULES[g.bgg]; const par = g.type !== 'base' && g.parent && G(g.parent); return par ? rulesOf(par) : null; };
 const rulesCache = {};
@@ -675,7 +675,7 @@ async function loadRules(slug) {
 function mdHTML(md) {
   const inl = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)|&lt;(https?:.+?)&gt;|(https?:\/\/[^\s<)]+)/g, (m, l, u, u2, u3) => `<a href="${u || u2 || u3}" target="_blank" rel="noopener">${l || 'Link'} ↗</a>`)
-    .replace(/\((?:[^()]{0,30}\bS\. ?\d|FAQ|[RKGE] \d)[^()]{0,60}\)/g, '<span class="pg">$&</span>');
+    .replace(/\((?:[^()]{0,30}\bS\. ?\d|FAQ|Law [\dA-Z]|(?:[RKGEÜ]|EN|6P) \d)[^()]{0,60}\)/g, '<span class="pg">$&</span>');
   const out = []; let tbl = null, para = [];
   const flush = () => { if (para.length) out.push(`<p>${inl(para.join(' '))}</p>`); para = []; if (tbl) out.push(`<div class="tw"><table>${tbl.map((r, i) => `<tr>${r.map(c => i ? `<td>${inl(c)}</td>` : `<th>${inl(c)}</th>`).join('')}</tr>`).join('')}</table></div>`); tbl = null; };
   for (const line of md.split(/\r?\n/)) {

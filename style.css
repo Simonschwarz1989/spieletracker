@@ -355,7 +355,7 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 .md .mli>span{flex:none;min-width:12px;color:var(--muted);font-weight:700}
 .md .mli>div{min-width:0}
 .md .quote{color:var(--muted);font-size:13.5px}
-.md .pg{color:var(--muted);font-size:12px;white-space:nowrap}
+.md .pg{color:var(--muted);font-size:12px}
 .md a{color:var(--accent);font-weight:700}
 .md .tw{overflow-x:auto;margin:8px 0}
 .md table{border-collapse:collapse;font-size:13.5px}
