@@ -342,3 +342,25 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 .coopres{display:inline-block;margin-top:8px;padding:4px 10px;border-radius:10px;font-weight:800;font-size:13px;background:rgba(100,116,139,.18)}
 .coopres.ok{background:rgba(34,197,94,.18)}
 .linkbtn{padding:8px 2px;font-size:13px;font-weight:700;color:var(--muted)}
+
+/* v9 – Spielregeln */
+.rules-link{width:100%;text-align:left}
+.rules-link .rl{font-size:22px;width:34px;text-align:center}
+.md{font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.md summary{font-weight:800;font-size:16.5px;cursor:pointer}
+.md[open] summary{margin-bottom:8px}
+.md h3,.md h4,.md h5{margin:16px 0 6px;font-size:15.5px}
+.md p{margin:6px 0}
+.md .mli{display:flex;gap:8px;margin:5px 0}
+.md .mli>span{flex:none;min-width:12px;color:var(--muted);font-weight:700}
+.md .mli>div{min-width:0}
+.md .quote{color:var(--muted);font-size:13.5px}
+.md .pg{color:var(--muted);font-size:12px;white-space:nowrap}
+.md a{color:var(--accent);font-weight:700}
+.md .tw{overflow-x:auto;margin:8px 0}
+.md table{border-collapse:collapse;font-size:13.5px}
+.md th,.md td{border-bottom:1px solid var(--line);padding:6px 10px 6px 0;text-align:left;vertical-align:top}
+.md .hit{padding:8px 0;border-bottom:1px solid var(--line)}
+.md .hit:last-child{border-bottom:0}
+.aibtns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.aibtns .btn{margin:0}

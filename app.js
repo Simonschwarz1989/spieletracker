@@ -659,6 +659,96 @@ function myEntry(playId) {
   });
 }
 
+/* ================= Spielregeln & KI ================= */
+// BGG-Nummer → Datei in regeln/ (eigene Zusammenfassungen, für Menschen und KIs lesbar)
+const RULES = { 342942: 'arche-nova', 428280: 'final-titan', 162886: 'spirit-island', 337627: 'voidfall', 417197: 'rebirth' };
+const RULES_BASE = 'https://simonschwarz1989.github.io/spieletracker/regeln/';
+const rulesOf = g => { if (!g) return null; if (RULES[g.bgg]) return RULES[g.bgg]; const par = g.type !== 'base' && g.parent && G(g.parent); return par ? rulesOf(par) : null; };
+const rulesCache = {};
+async function loadRules(slug) {
+  if (rulesCache[slug]) return rulesCache[slug];
+  const r = await fetch(`regeln/${slug}.md`); if (!r.ok) throw new Error(r.status);
+  const t = await r.text(); if (!t.startsWith('#')) throw new Error('kein Regeltext');
+  return rulesCache[slug] = t;
+}
+// Kleiner Markdown-Umsetzer: Überschriften, Listen, Tabellen, Zitate, fett, Links
+function mdHTML(md) {
+  const inl = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)|&lt;(https?:.+?)&gt;|(https?:\/\/[^\s<)]+)/g, (m, l, u, u2, u3) => `<a href="${u || u2 || u3}" target="_blank" rel="noopener">${l || 'Link'} ↗</a>`)
+    .replace(/\((?:[^()]{0,30}\bS\. ?\d|FAQ|[RKGE] \d)[^()]{0,60}\)/g, '<span class="pg">$&</span>');
+  const out = []; let tbl = null, para = [];
+  const flush = () => { if (para.length) out.push(`<p>${inl(para.join(' '))}</p>`); para = []; if (tbl) out.push(`<div class="tw"><table>${tbl.map((r, i) => `<tr>${r.map(c => i ? `<td>${inl(c)}</td>` : `<th>${inl(c)}</th>`).join('')}</tr>`).join('')}</table></div>`); tbl = null; };
+  for (const line of md.split(/\r?\n/)) {
+    let m;
+    if (/^\s*\|/.test(line)) { if (!tbl) { flush(); tbl = []; } if (!/^\s*\|[\s:|-]+$/.test(line)) tbl.push(line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())); continue; }
+    if (tbl) flush();
+    if (!line.trim() || /^-{3,}$/.test(line)) flush();
+    else if (m = line.match(/^(#{1,5}) (.*)/)) { flush(); out.push(`<h${Math.min(m[1].length + 1, 5)}>${inl(m[2])}</h${Math.min(m[1].length + 1, 5)}>`); }
+    else if (m = line.match(/^(\s*)([-*]|\d+[.)]) (.*)/)) { flush(); out.push(`<div class="mli" style="margin-left:${Math.min(3, Math.floor(m[1].length / 2)) * 16}px"><span>${/\d/.test(m[2]) ? m[2] : '•'}</span><div>${inl(m[3])}</div></div>`); }
+    else if (m = line.match(/^> ?(.*)/)) { flush(); out.push(`<p class="quote">${inl(m[1])}</p>`); }
+    else para.push(line.trim());
+  }
+  flush(); return out.join('');
+}
+function rulesSheet(gid) {
+  const g = G(gid), slug = rulesOf(g); let md = null, err = false, q = '';
+  // Nur der Ergebnisbereich wird beim Tippen neu gezeichnet, sonst verliert das Suchfeld den Fokus
+  const results = () => {
+    const secs = md.split(/\n(?=## )/);
+    const words = q.toLowerCase().split(/\s+/).filter(x => x.length > 1);
+    // Suche: Absätze, die alle Wörter enthalten, samt ihrer Überschrift
+    const hits = words.length ? secs.slice(1).flatMap(sec => { let h = ''; return sec.split('\n').flatMap(l => { if (/^#/.test(l)) { h = l.replace(/^#+ /, ''); return []; } return words.every(w => (h + ' ' + l).toLowerCase().includes(w)) && l.trim() && !/^\s*\|[\s:|-]+$/.test(l) ? [{ h, l }] : []; }); }).slice(0, 60) : null;
+    return hits ? (hits.length ? `<div class="card md">${hits.map(x => `<div class="hit"><div class="small muted">${esc(x.h)}</div>${mdHTML(x.l.trim())}</div>`).join('')}</div>` : '<div class="card muted">Nichts gefunden. Probier ein anderes Wort oder frag deine KI.</div>') : `
+      <div class="card md">${mdHTML(secs[0].replace(/^# .*\n/, ''))}</div>
+      ${secs.slice(1).map((x, i) => `<details class="card md" ${i === 0 ? 'open' : ''}><summary>${esc(x.split('\n')[0].replace(/^## /, ''))}</summary>${mdHTML(x.split('\n').slice(1).join('\n'))}</details>`).join('')}`;
+  };
+  openSheet(s => {
+    s.body.innerHTML = sheetHead('📖 Spielregeln') + `
+      <div class="row" style="margin:0 4px 12px">${cover(g, 'sm')}<div class="grow name">${esc(g.name)}</div></div>
+      ${err ? '<div class="card">Die Regeln konnten nicht geladen werden. Bist du online?</div>' : !md ? '<div class="card muted">Lade …</div>' : `
+      ${RULES[g.bgg] ? '' : '<p class="small muted" style="margin:0 4px 10px">Hier stehen nur die Regeln des Grundspiels, nicht die der Erweiterung.</p>'}<button class="btn pri" id="ai" style="margin-bottom:12px">🤖 Eigene KI fragen</button>
+      <label class="field"><span>In den Regeln suchen</span><input id="rq" value="${esc(q)}" placeholder="z. B. Gleichstand" autocomplete="off"></label>
+      <div id="rout">${results()}</div>`}`;
+    const rq = $('#rq', s.body); if (rq) rq.oninput = () => { q = rq.value; $('#rout', s.body).innerHTML = results(); };
+    const ai = $('#ai', s.body); if (ai) ai.onclick = () => askAI(g, slug, md);
+    if (!md && !err) loadRules(slug).then(t => { md = t; }, () => { err = true; }).then(() => stack.includes(s) && s.refresh());
+  });
+}
+const AIS = [['ChatGPT', 'https://chatgpt.com/'], ['Claude', 'https://claude.ai/new'], ['Gemini', 'https://gemini.google.com/app']];
+function askAI(g, slug, md) {
+  let q = '';
+  const prompt = () => `Du bist Regel-Experte für das Brettspiel „${g.name}“. Beantworte meine Frage auf Deutsch, kurz und eindeutig, und nenne die Seitenangabe aus dem Regeltext.
+Stütze dich zuerst auf den Regeltext unten. Steht die Antwort dort nicht, sag das klar. Wenn du im Internet suchen kannst, such dann nach offiziellen Regel-Updates, Errata oder FAQs des Verlags und nenne die Quelle. Rate nicht.${RULES[g.bgg] ? '' : ' Achtung: Der Regeltext beschreibt nur das Grundspiel, nicht diese Erweiterung. Weise darauf hin, wenn die Erweiterung die Antwort ändern könnte.'}
+
+MEINE FRAGE: ${q.trim() || '(Ich stelle sie dir gleich. Antworte jetzt nur: „Regeln gelesen, was möchtest du wissen?“)'}
+
+===== REGELTEXT (auch online: ${RULES_BASE}${slug}.md) =====
+${md}`;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(prompt()); return true; } catch (e) {
+      const ta = document.createElement('textarea'); ta.value = prompt(); document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (_) { } ta.remove(); return ok;
+    }
+  };
+  openSheet(s => {
+    if (s.body.childElementCount) return;
+    s.body.innerHTML = sheetHead('🤖 KI fragen') + `
+      <label class="field"><span>Deine Frage zu ${esc(g.name)}</span><textarea id="aq" rows="3" placeholder="Leer lassen geht auch, dann fragst du direkt in der KI."></textarea></label>
+      <p class="small muted" style="margin:0 4px 10px">Tippe auf deine KI: Frage und Regeln werden kopiert und die KI öffnet sich. Dort nur noch <b>einfügen</b> und absenden.</p>
+      <div class="aibtns">${AIS.map(([n], i) => `<button class="btn" data-ai="${i}">${n}</button>`).join('')}</div>
+      <button class="btn" id="cp">📋 Nur kopieren (für jede andere KI)</button>
+      <p class="small muted" style="margin:10px 4px">Auch eine KI kann sich irren. Im Zweifel gilt die Originalanleitung.</p>`;
+    $('#aq', s.body).oninput = e => q = e.target.value;
+    s.body.onclick = async e => {
+      const t = e.target.closest('button'); if (!t) return;
+      if (t.id === 'cp' || t.dataset.ai != null) {
+        const ok = await copy(); toast(ok ? 'Kopiert – jetzt in der KI einfügen' : 'Kopieren hat nicht geklappt');
+        if (ok && t.dataset.ai != null) window.open(AIS[+t.dataset.ai][1], '_blank', 'noopener');
+      }
+    };
+  });
+}
+
 /* ================= Spiel-Detail ================= */
 function gameSheet(gid, { pids = null } = {}) {
   let rp = me(), more = false;
@@ -708,6 +798,7 @@ function gameSheet(gid, { pids = null } = {}) {
       </div>` : `<button class="btn" id="edit2" style="margin-bottom:12px">✏️ Beschreibung & Infos ergänzen</button>`}
       ${g.note ? `<p class="small muted" style="margin:0 4px 10px">📝 ${esc(g.note)}</p>` : ''}
       <a class="bgg-link" href="${esc(bggURL(g))}" target="_blank" rel="noopener"><img class="bgg-logo" src="powered-by-bgg.png" alt="Powered by BGG"><span class="grow">${g.bgg ? 'Spiel ansehen' : 'Spiel suchen'}</span><span aria-hidden="true">↗</span></a>
+      ${rulesOf(g) ? `<button class="bgg-link rules-link" data-rules><span class="rl">📖</span><span class="grow">Spielregeln & KI fragen${rulesOf(g) && !RULES[g.bgg] ? ' <span class="small muted">(Grundspiel)</span>' : ''}</span><span aria-hidden="true">›</span></button>` : ''}
       <button class="btn pri" id="play">${ICON.plus} ${pids ? 'Los geht’s – Partie starten' : 'Partie eintragen'}</button>
       <div class="sec">Bewertung</div>
       <div class="card">
@@ -738,6 +829,7 @@ function gameSheet(gid, { pids = null } = {}) {
       store.update('games', g.id, { [path]: cur === v ? DEL : v });
     });
     s.body.onclick = e => {
+      if (e.target.closest('[data-rules]')) return rulesSheet(gid);
       const t = e.target.closest('#play,#edit,#edit2,#photo,#desc,[data-play],[data-gg],[data-rp]'); if (!t) return;
       if (t.id === 'play') playForm(null, g.id, pids);
       else if (t.id === 'edit' || t.id === 'edit2') gameEdit(g.id);

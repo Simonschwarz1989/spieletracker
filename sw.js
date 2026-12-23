@@ -1,6 +1,7 @@
-const CACHE = 'spieletracker-v19';
+const CACHE = 'spieletracker-v20';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'seed.js', 'firebase-config.js', 'manifest.webmanifest',
-  'powered-by-bgg.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
+  'powered-by-bgg.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png',
+  'regeln/arche-nova.md', 'regeln/final-titan.md', 'regeln/rebirth.md', 'regeln/spirit-island.md', 'regeln/voidfall.md'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
