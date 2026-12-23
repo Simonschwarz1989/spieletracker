@@ -29,7 +29,7 @@ function seedGames() {
   list.forEach(g => { g.parent = (g._p && byName[g._p]) || null; delete g._p; });
   return list;
 }
-const INFO_V = 5; // erhöhen, wenn die Sammlung neue Felder bekommt
+const INFO_V = 6; // erhöhen, wenn die Sammlung neue Felder bekommt
 function infoFrom(s) {
   return { desc: s.d || '', minP: s.min ?? null, maxP: s.max ?? null, time: s.dur || null, weight: s.w ?? null, tags: s.tags || [], year: s.y ?? null, bgg: s.bgg ?? null, img: s.img || null, thumb: s.th || null, infoV: INFO_V };
 }
